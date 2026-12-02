@@ -56,8 +56,8 @@ h2{font:800 20px/1.2 Archivo,sans-serif;margin:28px 0 12px}
 .off .chk{border-color:var(--ko)}
 .kob{border-radius:18px;border:1.5px solid var(--line);background:var(--card);font-weight:700;font-size:13px;color:var(--mute)}
 .kob.on{background:var(--ko);border-color:var(--ko);color:#fff}
-.goal .gwhy.st{color:var(--ink);font-weight:600;white-space:normal}
-.goal .gwhy.st.ok{color:var(--ok)}.goal .gwhy.st.ko{color:var(--ko)}
+.gwhy.st{color:var(--ink);font-weight:600;white-space:normal}
+.gwhy.st.ok{color:var(--ok)}.gwhy.st.ko{color:var(--ko)}
 .yest .chip.ko{background:var(--ko);border-color:var(--ko);color:#fff}
 .grid.g8{grid-template-columns:repeat(7,minmax(0,1fr)) minmax(0,1.25fr)}
 .cell.wk{font-size:12px;background:var(--card);color:var(--mute);box-shadow:inset 0 0 0 1.5px var(--line)}
@@ -65,6 +65,15 @@ h2{font:800 20px/1.2 Archivo,sans-serif;margin:28px 0 12px}
 .stats.s4{grid-template-columns:repeat(2,minmax(0,1fr))}
 select{width:100%;min-height:48px;padding:10px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);font-size:16px;color:inherit}
 .closed{text-align:center;margin-top:14px}
+.gc{background:var(--card);border:1.5px solid var(--line);border-radius:18px;padding:14px;display:grid;gap:12px;transition:background .2s,border-color .2s}
+.gc.on{border-color:var(--ok);background:var(--okbg)}.gc.off{border-color:var(--ko);background:light-dark(#fdeced,#2a1517)}
+.gh{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+.gb{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.gb button{min-height:48px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);font-weight:700;font-size:15px;color:var(--mute)}
+.gb .okb.on{background:var(--ok);border-color:var(--ok);color:#fff}.gb .kob.on{background:var(--ko);border-color:var(--ko);color:#fff}.gb .rsb.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.pop{position:fixed;left:16px;right:16px;top:calc(env(safe-area-inset-top) + 64px);max-width:440px;margin:0 auto;z-index:25;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--hot);border-radius:16px;padding:14px 16px;box-shadow:0 12px 32px rgba(0,0,0,.18);display:grid;gap:2px;opacity:0;transform:translateY(-12px);transition:opacity .25s,transform .25s;pointer-events:none}
+.pop.sh{opacity:1;transform:none;pointer-events:auto}.pop b{font:800 18px Archivo,sans-serif}.pop span{font-size:15px}
+.pop.ok{border-left-color:var(--ok)}.pop.ok b{color:var(--ok)}.pop.ko{border-left-color:var(--ko)}.pop.ko b{color:var(--ko)}.pop.rest{border-left-color:var(--mute)}
 .streak{display:flex;align-items:center;gap:3px;font:800 15px Archivo;color:var(--hot);white-space:nowrap}.streak svg{width:16px;height:16px}
 .streak.z{color:var(--mute)}
 .btn{min-height:48px;padding:0 18px;border-radius:14px;border:0;background:var(--ink);color:var(--bg);font-weight:700}
@@ -150,6 +159,7 @@ ol.steps{padding-left:20px;margin:8px 0}ol.steps li{margin:6px 0}
 </nav>
 <div class="ov" id="sos" hidden></div>
 <div class="toast" id="toast"></div>
+<div class="pop" id="pop" role="status" aria-live="polite"></div>
 <canvas id="fx"></canvas>
 </div>
 <script id="state" type="application/json">{"v":1,"updated":0,"goals":[],"log":{},"sos":0,"weights":[]}</script>
@@ -200,8 +210,8 @@ const perfect=d=>{const a=activeOn(d);return a.length>0&&a.every(g=>done(d,g.id)
 function week(g,mon){const t=T(),end=add(mon,6),start=mon<g.created?g.created:mon;let n=0;
  for(let d=start;d<=end&&d<=t;d=add(d,1))if(done(d,g.id))n++;
  const tgt=Math.min(g.target||4,days(start,end)+1),over=end<t;
- const left=over?0:days(t,end)+(done(t,g.id)?0:1),ok=n>=tgt;
- return{n,tgt,ok,over,fail:!ok&&(over||n+left<tgt),need:Math.max(0,tgt-n)}}
+ const left=over?0:days(t,end)+(val(t,g.id)===0?1:0),ok=n>=tgt;
+ return{n,tgt,ok,over,left,fail:!ok&&(over||n+left<tgt),need:Math.max(0,tgt-n)}}
 function weeks(g){const r=[];for(let m=monday(g.created);m<=T();m=add(m,7))r.push(week(g,m));return r}
 function streak(g){
  if(isW(g)){const w=weeks(g);let s=0,i=w.length-1;if(w[i].fail)return 0;if(!w[i].ok)i--;for(;i>=0&&w[i].ok;i--)s++;return s}
@@ -225,13 +235,21 @@ function stats(){let checks=0;for(const d in S.log)for(const id in S.log[d])if(S
 const BADGES=[["Premier pas","1 objectif coché",s=>s.checks,1],["Journée parfaite","Tout cocher en un jour",s=>s.perf,1],["Lancé","Série de 3 jours",s=>s.bestS,3],["Une semaine","Série de 7 jours",s=>s.bestS,7],["Quinzaine","Série de 14 jours",s=>s.bestS,14],["Un mois entier","Série de 30 jours",s=>s.bestS,30],["Deux mois","Série de 60 jours",s=>s.bestS,60],["Centurion","Série de 100 jours",s=>s.bestS,100],["Une année","Série de 365 jours",s=>s.bestS,365],["Semaine en or","7 journées parfaites",s=>s.perf,7],["Mois en or","30 journées parfaites",s=>s.perf,30],["Cent coches","100 objectifs cochés",s=>s.checks,100],["Cinq cents","500 objectifs cochés",s=>s.checks,500],["Mille","1000 objectifs cochés",s=>s.checks,1000],["Semaine validée","Réussir une semaine de séances",s=>s.wk,1],["Un mois de salle","4 semaines validées d’affilée",s=>s.wb,4],["Trimestre de fer","12 semaines validées d’affilée",s=>s.wb,12],["Résistant","1 envie de grignoter vaincue",s=>s.sos,1],["Mur de briques","10 envies vaincues",s=>s.sos,10],["Premier relevé","1 pesée notée",s=>s.w,1],["Suivi sérieux","10 pesées notées",s=>s.w,10],["Niveau 5","Atteindre le niveau 5",s=>s.l,5],["Niveau 10","Atteindre le niveau 10",s=>s.l,10]];
 
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('sh');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('sh'),1400)}
+const WIN=["Bien joué, c’est comme ça qu’on avance.","Une de plus. Le toi de dans six mois te remercie.","Validé. La régularité, c’est toi.","Propre. Continue exactement comme ça.","Fait. Petit pas, mais vrai pas.","Tu tiens parole avec toi-même. C’est rare, garde ça."];
+const FAIL=["Raté aujourd’hui, pas raté tout court. Demain, on repart.","Ça arrive. Le seul vrai danger, c’est d’enchaîner deux jours.","Noté, sans drame. Qu’est-ce qui t’a fait lâcher ? Prépare demain en conséquence.","Une case rouge n’efface pas les vertes.","Tu as été honnête, c’est déjà ça. Demain, tu te rattrapes."];
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function pop(title,text,kind){const p=$('#pop');p.className='pop '+kind;p.innerHTML='<b>'+esc(title)+'</b><span>'+esc(text)+'</span>';void p.offsetWidth;p.classList.add('sh');clearTimeout(p._t);p._t=setTimeout(()=>p.classList.remove('sh'),3400)}
 function setV(d,id,v){const g=S.goals.find(x=>x.id===id);if(!g)return;
  const was=perfect(d),wasW=isW(g)&&week(g,monday(d)).ok;const l=S.log[d]||(S.log[d]={});
  if(v)l[id]=v;else delete l[id];
  if(!Object.keys(l).length)delete S.log[d];
- if(v===1)toast('+10 XP');else if(v===-1)toast('Noté. Demain, on se rattrape.');
- if(isW(g)&&!wasW&&week(g,monday(d)).ok){setTimeout(()=>toast('Semaine validée ! +50 XP'),700);confetti()}
- else if(!was&&perfect(d)){setTimeout(()=>toast('Journée parfaite ! +25 XP'),700);confetti()}
+ const s=n=>n>1?'s':'';
+ if(isW(g)){const w=week(g,monday(d));
+  if(v===1){if(!wasW&&w.ok){pop('Semaine validée !',w.tgt+' séances cette semaine, objectif atteint. +50 XP','ok');confetti()}
+   else pop('Séance validée','+10 XP · '+(w.ok?'Semaine déjà validée : du bonus pour ta régularité.':'Plus que '+w.need+' séance'+s(w.need)+' cette semaine.'),'ok')}
+  else if(v===-1)pop('Jour de repos',w.ok?'Ta semaine est déjà validée, récupère bien.':w.fail?'Il ne reste plus assez de jours pour faire '+w.tgt+' séances. Lundi, nouvelle semaine.':'Plus que '+w.need+' séance'+s(w.need)+' en '+w.left+' jour'+s(w.left)+'. Récupère bien.','rest')}
+ else{if(v===1){if(!was&&perfect(d)){pop('Journée parfaite !','Tous tes objectifs du jour sont validés. +25 XP','ok');confetti()}else pop('Réussi',pick(WIN)+' +10 XP','ok')}
+  else if(v===-1)pop('Raté',pick(FAIL),'ko')}
  save();render()}
 function cycle(d,id){const g=S.goals.find(x=>x.id===id);if(!g)return;const v=val(d,id);setV(d,id,isW(g)?(v===1?0:1):v===0?1:v===1?-1:0)}
 
@@ -239,11 +257,15 @@ function header(){const s=stats();
  $('#lvl').innerHTML=ICON.star+'Niv. '+s.l;$('#flame').innerHTML=ICON.fire+s.ps+' j';
  $('#flame').style.color=s.ps?'var(--hot)':'';$('#xpbar').style.width=(s.cur/s.need*100)+'%';return s}
 
+function wMsg(g,t){const w=week(g,monday(t)),v=val(t,g.id),s=n=>n>1?'s':'';
+ const rest=w.ok?'objectif de la semaine atteint ('+w.n+'/'+w.tgt+')':w.fail?'défi échoué cette semaine ('+w.n+'/'+w.tgt+')':'plus que '+w.need+' séance'+s(w.need)+' ('+w.n+'/'+w.tgt+' faites)';
+ return{cls:w.ok?' ok':w.fail?' ko':'',txt:(v===1?'Séance faite · ':v===-1?'Jour de repos · ':'')+rest}}
 function rowD(g,t){const v=val(t,g.id),st=streak(g);
- return '<div class="gw"><button class="goal'+(v===1?' on':v===-1?' off':'')+'" data-act="tg" data-d="'+t+'" data-id="'+g.id+'" aria-pressed="'+(v===1)+'"><span class="chk">'+ICON.check+'</span><span><span class="gname">'+esc(g.name)+'</span>'+(v===-1?'<span class="gwhy st ko">Raté aujourd’hui</span>':g.why?'<span class="gwhy">'+esc(g.why)+'</span>':'')+'</span><span class="streak'+(st?'':' z')+'">'+ICON.fire+st+'</span></button><button class="kob'+(v===-1?' on':'')+'" data-act="ko" data-d="'+t+'" data-id="'+g.id+'" aria-pressed="'+(v===-1)+'">Raté</button></div>'}
-function rowW(g,t){const w=week(g,monday(t)),on=done(t,g.id),st=streak(g);
- const msg='Cette semaine : '+w.n+'/'+w.tgt+(w.ok?' · validée':w.fail?' · défi échoué':' · encore '+w.need+' séance'+(w.need>1?'s':''))+(on?'':' · repos aujourd’hui ?');
- return '<div class="gw wk"><button class="goal'+(on?' on':'')+'" data-act="tg" data-d="'+t+'" data-id="'+g.id+'" aria-pressed="'+on+'"><span class="chk">'+ICON.check+'</span><span><span class="gname">'+esc(g.name)+'</span><span class="gwhy st'+(w.ok?' ok':w.fail?' ko':'')+'">'+msg+'</span></span><span class="streak'+(st?'':' z')+'">'+ICON.fire+st+' sem</span></button></div>'}
+ return '<div class="gc'+(v===1?' on':v===-1?' off':'')+'"><div class="gh"><span><span class="gname">'+esc(g.name)+'</span>'+(v===1?'<span class="gwhy st ok">Réussi aujourd’hui</span>':v===-1?'<span class="gwhy st ko">Raté aujourd’hui</span>':'<span class="gwhy">'+(g.why?esc(g.why):'À renseigner')+'</span>')+'</span><span class="streak'+(st?'':' z')+'">'+ICON.fire+st+'</span></div>'+
+ '<div class="gb"><button class="okb'+(v===1?' on':'')+'" data-act="tg" data-d="'+t+'" data-id="'+g.id+'" aria-pressed="'+(v===1)+'">✓ Réussi</button><button class="kob'+(v===-1?' on':'')+'" data-act="ko" data-d="'+t+'" data-id="'+g.id+'" aria-pressed="'+(v===-1)+'">✕ Raté</button></div></div>'}
+function rowW(g,t){const v=val(t,g.id),st=streak(g),m=wMsg(g,t);
+ return '<div class="gc'+(v===1?' on':'')+'"><div class="gh"><span><span class="gname">'+esc(g.name)+'</span><span class="gwhy st'+m.cls+'">'+m.txt+'</span></span><span class="streak'+(st?'':' z')+'">'+ICON.fire+st+' sem</span></div>'+
+ '<div class="gb"><button class="okb'+(v===1?' on':'')+'" data-act="tg" data-d="'+t+'" data-id="'+g.id+'" aria-pressed="'+(v===1)+'">✓ Séance faite</button><button class="rsb'+(v===-1?' on':'')+'" data-act="ko" data-d="'+t+'" data-id="'+g.id+'" aria-pressed="'+(v===-1)+'">Repos</button></div></div>'}
 function vToday(){const t=T(),gs=S.goals,ds=gs.filter(g=>!isW(g)),ws=gs.filter(isW);
  const date=new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
  const q=QUOTES[Math.floor(pk(t)/864e5)%QUOTES.length];
@@ -251,7 +273,7 @@ function vToday(){const t=T(),gs=S.goals,ds=gs.filter(g=>!isW(g)),ws=gs.filter(i
  const dn=ds.filter(g=>done(t,g.id)).length,ko=ds.filter(g=>failed(t,g.id)).length,open=ds.length-dn-ko;
  const C=326.7,pct=ds.length?dn/ds.length:0,late=new Date().getHours()>=20&&open>0;
  const y=add(t,-1),ya=gs.filter(g=>g.created<=y);
- const sub=!ds.length?'Tes objectifs de la semaine.':late?'C’est l’heure du bilan : il reste '+open+' objectif'+(open>1?'s':'')+' à renseigner.':dn===ds.length?'Tout est fait. Respect.':open?'Coche ce qui est fait, « Raté » sinon.':'Bilan du jour bouclé.';
+ const sub=!ds.length?'Tes objectifs de la semaine.':late?'C’est l’heure du bilan : il reste '+open+' objectif'+(open>1?'s':'')+' à renseigner.':dn===ds.length?'Tout est fait. Respect.':open?'Pour chaque objectif : Réussi ou Raté.':'Bilan du jour bouclé.';
  return '<h1 style="text-transform:capitalize">'+esc(date)+'</h1><p class="sub">'+sub+'</p>'+
  (ds.length?'<div class="hero"><div class="ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="12"/><circle cx="60" cy="60" r="52" fill="none" stroke="'+(pct===1?'var(--ok)':'var(--hot)')+'" stroke-width="12" stroke-linecap="round" stroke-dasharray="'+(C*pct)+' '+C+'" style="transition:stroke-dasharray .5s"/></svg><b><span>'+dn+'/'+ds.length+'<small>fait'+(dn>1?'s':'')+'</small></span></b></div><div><p class="quote">'+esc(q)+'</p></div></div>':'<p class="quote" style="margin:16px 0">'+esc(q)+'</p>')+
  '<div class="list">'+ds.map(g=>rowD(g,t)).join('')+ws.map(g=>rowW(g,t)).join('')+'</div>'+
@@ -328,7 +350,7 @@ function confetti(){if(matchMedia('(prefers-reduced-motion:reduce)').matches)ret
  const cols=['#ff5f1f','#1fa855','#f0a03a','#3b82f6','#e5484d'],P=Array.from({length:120},()=>({x:innerWidth/2,y:innerHeight*.4,vx:(Math.random()-.5)*14,vy:-Math.random()*14-4,r:Math.random()*6+4,c:cols[Math.random()*5|0],a:Math.random()*6}));
  let f=0;(function step(){x.clearRect(0,0,c.width,c.height);for(const p of P){p.vy+=.45;p.x+=p.vx;p.y+=p.vy;p.a+=.2;x.save();x.translate(p.x,p.y);x.rotate(p.a);x.fillStyle=p.c;x.fillRect(-p.r/2,-p.r/4,p.r,p.r/2);x.restore()}if(++f<110)requestAnimationFrame(step);else x.clearRect(0,0,c.width,c.height)})()}
 
-document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
+document.addEventListener('click',e=>{if(e.target.closest('#pop'))$('#pop').classList.remove('sh');const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
  if(a==='tab'){tab=b.dataset.t;history.replaceState(null,'','#'+tab);render();scrollTo(0,0)}
  else if(a==='tg')setV(b.dataset.d,b.dataset.id,done(b.dataset.d,b.dataset.id)?0:1);
  else if(a==='ko')setV(b.dataset.d,b.dataset.id,failed(b.dataset.d,b.dataset.id)?0:-1);
